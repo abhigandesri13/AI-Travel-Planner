@@ -7,7 +7,7 @@ import streamlit as st
 
 from ai_client import AIClient
 from core.timeline_engine import analyze_trip_timeline, build_day_timeline
-from core.trip_optimizer import optimize_trip_execution
+from core.trip_optimizer import optimize_trip_execution, locations_match
 from core.schedule_repair import repair_itinerary
 from planner import evaluate_plan, validate_inputs
 
@@ -353,6 +353,35 @@ def html_escape(value: Any) -> str:
     return html.escape(str(value), quote=True)
 
 
+
+def pdf_safe(value: Any) -> str:
+    """Return portable ASCII-safe PDF text so unsupported glyphs become readable text."""
+    replacements = {
+        "₹": "INR ", "→": "->", "←": "<-", "↔": "<->",
+        "·": " - ", "—": "-", "–": "-", "•": "-", "…": "...",
+        "✅": "OK", "⚠️": "WARNING", "⚠": "WARNING", "🚨": "ALERT",
+    }
+    text = str(value)
+    for src, dst in replacements.items():
+        text = text.replace(src, dst)
+    # Remove remaining emoji/non-ASCII glyphs rather than producing black boxes.
+    return text.encode("ascii", "ignore").decode("ascii")
+
+
+def pdf_html(value: Any) -> str:
+    return html_escape(pdf_safe(value))
+
+
+def pdf_money(value: Any, currency: str = "INR") -> str:
+    try:
+        amount = float(value)
+    except (TypeError, ValueError):
+        amount = 0.0
+    if currency == "INR":
+        return f"INR {amount:,.0f}"
+    return f"{currency} {amount:,.0f}"
+
+
 def render_metric(label: str, value: str, caption: str = "", status: str = "", status_class: str = "") -> None:
     status_html = f'<div class="tp-status {status_class}">{status}</div>' if status else ""
     caption_html = f'<div class="tp-small">{caption}</div>' if caption else ""
@@ -457,20 +486,20 @@ def trip_to_pdf(
     story = [
         Paragraph("AI Travel Planner", styles["TPTitle"]),
         Paragraph(
-            f"<b>{html_escape(plan.origin)} → "
-            f"{html_escape(plan.destination)} → "
-            f"{html_escape(plan.origin)}</b>",
+            f"<b>{pdf_html(plan.origin)} -> "
+            f"{pdf_html(plan.destination)} -> "
+            f"{pdf_html(plan.origin)}</b>",
             styles["TPBody"],
         ),
         Paragraph(
-            f"{html_escape(plan.start_date)} · {plan.duration_days} days · "
-            f"{plan.travelers} traveler(s) · "
-            f"{html_escape(plan.travel_style.title())}",
+            f"{pdf_html(plan.start_date)}  -  {plan.duration_days} days  -  "
+            f"{plan.travelers} traveler(s)  -  "
+            f"{pdf_html(plan.travel_style.title())}",
             styles["TPBody"],
         ),
         Spacer(1, 4),
         Paragraph("Trip Overview", styles["TPH1"]),
-        Paragraph(html_escape(plan.summary), styles["TPBody"]),
+        Paragraph(pdf_html(plan.summary), styles["TPBody"]),
     ]
 
     quality_table = Table(
@@ -505,9 +534,9 @@ def trip_to_pdf(
     story += [
         Paragraph("End-to-End Journey", styles["TPH1"]),
         Paragraph(
-            f"<b>Outbound:</b> {html_escape(plan.outbound_journey.route_name)} · "
-            f"{duration_text(plan.outbound_journey.total_duration_minutes)} · "
-            f"{money(plan.outbound_journey.total_estimated_cost_per_person, plan.currency)}/person",
+            f"<b>Outbound:</b> {pdf_html(plan.outbound_journey.route_name)}  -  "
+            f"{duration_text(plan.outbound_journey.total_duration_minutes)}  -  "
+            f"{pdf_money(plan.outbound_journey.total_estimated_cost_per_person, plan.currency)}/person",
             styles["TPBody"],
         ),
     ]
@@ -515,19 +544,19 @@ def trip_to_pdf(
     for leg in plan.outbound_journey.legs:
         story.append(
             Paragraph(
-                f"{html_escape(leg.departure_time)} → {html_escape(leg.arrival_time)} · "
-                f"{html_escape(leg.from_location)} → {html_escape(leg.to_location)} · "
-                f"{html_escape(leg.mode)} · {duration_text(leg.duration_minutes)} · "
-                f"{money(leg.estimated_cost_per_person, plan.currency)}/person",
+                f"{pdf_html(leg.departure_time)} -> {pdf_html(leg.arrival_time)}  -  "
+                f"{pdf_html(leg.from_location)} -> {pdf_html(leg.to_location)}  -  "
+                f"{pdf_html(leg.mode)}  -  {duration_text(leg.duration_minutes)}  -  "
+                f"{pdf_money(leg.estimated_cost_per_person, plan.currency)}/person",
                 styles["TPSmall"],
             )
         )
 
     story.append(
         Paragraph(
-            f"<b>Return:</b> {html_escape(plan.return_journey.route_name)} · "
-            f"{duration_text(plan.return_journey.total_duration_minutes)} · "
-            f"{money(plan.return_journey.total_estimated_cost_per_person, plan.currency)}/person",
+            f"<b>Return:</b> {pdf_html(plan.return_journey.route_name)}  -  "
+            f"{duration_text(plan.return_journey.total_duration_minutes)}  -  "
+            f"{pdf_money(plan.return_journey.total_estimated_cost_per_person, plan.currency)}/person",
             styles["TPBody"],
         )
     )
@@ -535,10 +564,10 @@ def trip_to_pdf(
     for leg in plan.return_journey.legs:
         story.append(
             Paragraph(
-                f"{html_escape(leg.departure_time)} → {html_escape(leg.arrival_time)} · "
-                f"{html_escape(leg.from_location)} → {html_escape(leg.to_location)} · "
-                f"{html_escape(leg.mode)} · {duration_text(leg.duration_minutes)} · "
-                f"{money(leg.estimated_cost_per_person, plan.currency)}/person",
+                f"{pdf_html(leg.departure_time)} -> {pdf_html(leg.arrival_time)}  -  "
+                f"{pdf_html(leg.from_location)} -> {pdf_html(leg.to_location)}  -  "
+                f"{pdf_html(leg.mode)}  -  {duration_text(leg.duration_minutes)}  -  "
+                f"{pdf_money(leg.estimated_cost_per_person, plan.currency)}/person",
                 styles["TPSmall"],
             )
         )
@@ -546,15 +575,15 @@ def trip_to_pdf(
     story += [
         Paragraph(
             f"<b>Total estimated travel time:</b> "
-            f"{html_escape(execution.get('total_travel_text', '—'))}",
+            f"{pdf_html(execution.get('total_travel_text', '-'))}",
             styles["TPBody"],
         ),
         Paragraph("Accommodation", styles["H1x"] if "H1x" in styles else styles["TPH1"]),
         Paragraph(
-            f"{html_escape(plan.accommodation.stay_type.title())} · "
-            f"{html_escape(plan.accommodation.area)} · "
-            f"{plan.accommodation.nights} night(s) · "
-            f"{money(plan.accommodation.total_estimated_cost, plan.currency)} estimated total",
+            f"{pdf_html(plan.accommodation.stay_type.title())}  -  "
+            f"{pdf_html(plan.accommodation.area)}  -  "
+            f"{plan.accommodation.nights} night(s)  -  "
+            f"{pdf_money(plan.accommodation.total_estimated_cost, plan.currency)} estimated total",
             styles["TPBody"],
         ),
     ]
@@ -562,12 +591,12 @@ def trip_to_pdf(
     budget_table = Table(
         [
             ["Category", "Estimated Cost"],
-            ["Transport", money(budget["transport_cost"], plan.currency)],
-            ["Accommodation", money(budget["accommodation_cost"], plan.currency)],
-            ["Food", money(budget["food_cost"], plan.currency)],
-            ["Activities", money(budget["activity_cost"], plan.currency)],
-            ["Buffer", money(budget["buffer_cost"], plan.currency)],
-            ["TOTAL", money(budget["total_cost"], plan.currency)],
+            ["Transport", pdf_money(budget["transport_cost"], plan.currency)],
+            ["Accommodation", pdf_money(budget["accommodation_cost"], plan.currency)],
+            ["Food", pdf_money(budget["food_cost"], plan.currency)],
+            ["Activities", pdf_money(budget["activity_cost"], plan.currency)],
+            ["Buffer", pdf_money(budget["buffer_cost"], plan.currency)],
+            ["TOTAL", pdf_money(budget["total_cost"], plan.currency)],
         ],
         colWidths=[95 * mm, 75 * mm],
     )
@@ -593,20 +622,20 @@ def trip_to_pdf(
     for day in plan.daily_itinerary:
         story.append(
             Paragraph(
-                f"Day {day.day_number} — {html_escape(day.title)}",
+                f"Day {day.day_number} - {pdf_html(day.title)}",
                 styles["TPH2"],
             )
         )
-        story.append(Paragraph(html_escape(day.focus), styles["TPBody"]))
+        story.append(Paragraph(pdf_html(day.focus), styles["TPBody"]))
 
         for event in build_day_timeline(day):
             if event["type"] == "activity":
                 story.append(
                     Paragraph(
-                        f"<b>{html_escape(event['start'])}–{html_escape(event['end'])}</b> · "
-                        f"{html_escape(event['title'])} · "
-                        f"{duration_text(event['duration_minutes'])} · "
-                        f"{money(event['cost'], plan.currency)}",
+                        f"<b>{pdf_html(event['start'])}-{pdf_html(event['end'])}</b>  -  "
+                        f"{pdf_html(event['title'])}  -  "
+                        f"{duration_text(event['duration_minutes'])}  -  "
+                        f"{pdf_money(event['cost'], plan.currency)}",
                         styles["TPBody"],
                     )
                 )
@@ -614,18 +643,18 @@ def trip_to_pdf(
                 story.append(
                     Paragraph(
                         f"<b>Transport:</b> "
-                        f"{html_escape(event['title'])} · "
-                        f"{html_escape(event['start'])}–{html_escape(event['end'])} · "
-                        f"{duration_text(event['duration_minutes'])} · "
-                        f"{money(event['cost'], plan.currency)}",
+                        f"{pdf_html(event['title'])}  -  "
+                        f"{pdf_html(event['start'])}-{pdf_html(event['end'])}  -  "
+                        f"{duration_text(event['duration_minutes'])}  -  "
+                        f"{pdf_money(event['cost'], plan.currency)}",
                         styles["TPSmall"],
                     )
                 )
             else:
                 story.append(
                     Paragraph(
-                        f"<b>{html_escape(str(event.get('category', '')).title())}:</b> "
-                        f"{html_escape(event['title'])}",
+                        f"<b>{pdf_html(str(event.get('category', '')).title())}:</b> "
+                        f"{pdf_html(event['title'])}",
                         styles["TPSmall"],
                     )
                 )
@@ -633,24 +662,17 @@ def trip_to_pdf(
         story.append(
             Paragraph(
                 f"<b>Estimated day cost:</b> "
-                f"{money(day.daily_estimated_cost, plan.currency)}",
+                f"{pdf_money(day.daily_estimated_cost, plan.currency)}",
                 styles["TPBody"],
             )
         )
 
     story.append(Paragraph("Practical Execution", styles["TPH1"]))
-    repair = getattr(execution, "schedule_repair", None) if False else None
     story.append(
         Paragraph(
-            "Automatic schedule optimization is applied before this PDF when it improves the deterministic execution score.",
-            styles["TPSmall"],
-        )
-    )
-    story.append(
-        Paragraph(
-            f"Readiness: <b>{html_escape(str(execution.get('execution_readiness', 'unknown')).replace('_', ' ').title())}</b> · "
-            f"Execution score: <b>{float(execution.get('execution_score', 0)):.1f}/100</b> · "
-            f"Timeline status: <b>{html_escape(str(timeline.get('timeline_status', 'unknown')).replace('_', ' ').title())}</b>",
+            f"Readiness: <b>{pdf_html(str(execution.get('execution_readiness', 'unknown')).replace('_', ' ').title())}</b>  -  "
+            f"Execution score: <b>{float(execution.get('execution_score', 0)):.1f}/100</b>  -  "
+            f"Timeline status: <b>{pdf_html(str(timeline.get('timeline_status', 'unknown')).replace('_', ' ').title())}</b>",
             styles["TPBody"],
         )
     )
@@ -659,23 +681,23 @@ def trip_to_pdf(
     if warnings:
         story.append(Paragraph("Planning Warnings", styles["TPH2"]))
         for warning in warnings[:8]:
-            story.append(Paragraph(f"• {html_escape(warning)}", styles["TPSmall"]))
+            story.append(Paragraph(f"- {pdf_html(warning)}", styles["TPSmall"]))
 
     recommendations = execution.get("recommendations", [])
     if recommendations:
         story.append(Paragraph("Recommendations", styles["TPH2"]))
         for recommendation in recommendations[:8]:
-            story.append(Paragraph(f"• {html_escape(recommendation)}", styles["TPSmall"]))
+            story.append(Paragraph(f"- {pdf_html(recommendation)}", styles["TPSmall"]))
 
     if plan.safety_tips:
         story.append(Paragraph("Safety Tips", styles["TPH1"]))
         for tip in plan.safety_tips:
-            story.append(Paragraph(f"• {html_escape(tip)}", styles["TPBody"]))
+            story.append(Paragraph(f"- {pdf_html(tip)}", styles["TPBody"]))
 
     if plan.packing_tips:
         story.append(Paragraph("Packing Tips", styles["TPH1"]))
         for tip in plan.packing_tips:
-            story.append(Paragraph(f"• {html_escape(tip)}", styles["TPBody"]))
+            story.append(Paragraph(f"- {pdf_html(tip)}", styles["TPBody"]))
 
     story.append(
         Paragraph(
@@ -697,8 +719,8 @@ st.markdown(
     <div class="tp-kicker">AI-powered travel intelligence</div>
     <div class="tp-title">Plan smarter. Travel better. Spend wisely.</div>
     <p class="tp-subtitle">
-        Build a personalized trip with Gemini, deterministic budget analysis,
-        and an itinerary quality score — all in one travel workspace.
+        Build a personalized trip with Groq + Gemini fallback, deterministic budget analysis,
+        schedule optimization, and itinerary quality scoring — all in one travel workspace.
     </p>
     <div class="tp-pill-row">
         <span class="tp-pill">⚡ Groq + Gemini fallback</span>
@@ -810,8 +832,8 @@ if submit:
                 original_plan = result["itinerary"]
                 repair = repair_itinerary(original_plan)
 
-                # Accept the repaired plan only when it actually improves the
-                # deterministic execution score. Otherwise preserve the original.
+                # Use the repaired plan only when it improves deterministic
+                # execution. Otherwise preserve the original AI plan.
                 plan = original_plan
                 if repair.get("changed") and repair.get("score_delta", 0) > 0:
                     plan = repair["plan"]
@@ -858,6 +880,127 @@ if result:
             <div class="tp-kicker">{plan.destination}</div>
             <h2 style="margin:0;color:#f7f8fb;">{plan.title if hasattr(plan, 'title') else f'{plan.destination} trip plan'}</h2>
             <div class="tp-muted" style="margin-top:0.35rem;">{plan.start_date} · {plan.duration_days} days · {plan.travelers} traveler(s) · {plan.travel_style.title()} style</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    # -------------------------------------------------------------------------
+    # End-to-end journey
+    # -------------------------------------------------------------------------
+    outbound = plan.outbound_journey
+    return_journey = plan.return_journey
+
+    outbound_legs = list(outbound.legs or [])
+    return_legs = list(return_journey.legs or [])
+
+    outbound_ok = bool(
+        outbound_legs
+        and locations_match(outbound_legs[0].from_location, plan.origin)
+        and locations_match(outbound_legs[-1].to_location, plan.destination)
+    )
+
+    return_ok = bool(
+        return_legs
+        and locations_match(return_legs[0].from_location, plan.destination)
+        and locations_match(return_legs[-1].to_location, plan.origin)
+    )
+
+    st.markdown(
+        '<div class="tp-section">🧭 End-to-end journey</div>',
+        unsafe_allow_html=True,
+    )
+
+    journey_cols = st.columns(2)
+
+    def render_journey_card(label: str, emoji: str, journey, legs, route_ok: bool) -> None:
+        status_text = "✅ Route confirmed" if route_ok else "⚠️ Route needs review"
+        status_class = "" if route_ok else "tp-status-warning"
+
+        st.markdown(
+            f"""
+            <div class="tp-card" style="height:100%;">
+                <div class="tp-kicker">{emoji} {label}</div>
+                <h3 style="margin:.2rem 0 .7rem;color:#f7f8fb;">
+                    {html_escape(journey.route_name)}
+                </h3>
+                <div class="tp-status {status_class}" style="display:inline-block;margin-bottom:.55rem;">
+                    {status_text}
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        if not legs:
+            st.warning("No journey legs were generated for this direction.")
+            return
+
+        for index, leg in enumerate(legs):
+            st.markdown(
+                f"""
+                <div style="padding:.55rem .15rem;">
+                    <div style="font-weight:750;color:#f7f8fb;">
+                        {html_escape(leg.from_location)}
+                        <span style="opacity:.45;"> → </span>
+                        {html_escape(leg.to_location)}
+                    </div>
+                    <div class="tp-small">
+                        {html_escape(str(leg.mode).title())}
+                        · {html_escape(str(leg.departure_time))}
+                        → {html_escape(str(leg.arrival_time))}
+                        · {duration_text(leg.duration_minutes)}
+                        · {money(leg.estimated_cost_per_person, plan.currency)}/person
+                    </div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+            if index < len(legs) - 1:
+                st.markdown(
+                    '<div style="text-align:center;opacity:.3;margin:.05rem 0;">↓</div>',
+                    unsafe_allow_html=True,
+                )
+
+        st.markdown(
+            f"""
+            <div style="border-top:1px solid rgba(255,255,255,.08);margin-top:.4rem;padding-top:.7rem;">
+                <div class="tp-small">Total journey time</div>
+                <div style="font-size:1.1rem;font-weight:800;color:#f7f8fb;">
+                    {duration_text(journey.total_duration_minutes)}
+                </div>
+                <div class="tp-small" style="margin-top:.35rem;">Estimated transport cost</div>
+                <div style="font-size:1.1rem;font-weight:800;color:#f7f8fb;">
+                    {money(journey.total_estimated_cost_per_person, plan.currency)}/person
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    with journey_cols[0]:
+        render_journey_card("OUTBOUND", "📤", outbound, outbound_legs, outbound_ok)
+
+    with journey_cols[1]:
+        render_journey_card("RETURN", "📥", return_journey, return_legs, return_ok)
+
+    route_note = (
+        "✅ Starting point → destination → starting point"
+        if outbound_ok and return_ok
+        else "⚠️ Review the route endpoints shown above."
+    )
+    st.markdown(
+        f"""
+        <div class="tp-card" style="margin-top:.8rem;">
+            <div style="font-weight:750;color:#f7f8fb;">🗺️ Complete route</div>
+            <div style="font-size:1.05rem;font-weight:750;margin-top:.35rem;color:#f7f8fb;">
+                {html_escape(plan.origin)}
+                <span style="opacity:.45;"> → </span>
+                {html_escape(plan.destination)}
+                <span style="opacity:.45;"> → </span>
+                {html_escape(plan.origin)}
+            </div>
+            <div class="tp-small" style="margin-top:.45rem;">{route_note}</div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -933,7 +1076,7 @@ if result:
     timeline = result.get("timeline", analyze_trip_timeline(plan))
 
     repair = result.get("schedule_repair", {})
-    if repair.get("changed"):
+    if repair.get("changed") and repair.get("score_delta", 0) > 0:
         before_score = float(repair.get("before", {}).get("execution_score", 0))
         after_score = float(repair.get("after", {}).get("execution_score", 0))
         score_delta = float(repair.get("score_delta", 0))
@@ -952,16 +1095,14 @@ if result:
             """,
             unsafe_allow_html=True,
         )
-
         for item in repair.get("repairs", [])[:6]:
             st.markdown(
                 f"<div class='tp-callout'>✅ {html_escape(item)}</div>",
                 unsafe_allow_html=True,
             )
-
         st.markdown(
             "<div class='tp-small' style='margin-top:.45rem;'>"
-            "The optimized itinerary preserves the activities and adjusts timing only when the deterministic checks show a clear scheduling benefit."
+            "The optimized itinerary preserves activities and adjusts timing only when the deterministic checks show a clear scheduling benefit."
             "</div>",
             unsafe_allow_html=True,
         )
@@ -1000,20 +1141,38 @@ if result:
     arrival_buffer = execution.get("arrival_buffer_minutes")
     return_buffer = execution.get("return_buffer_minutes")
     with buffers[0]:
+        if arrival_buffer is None:
+            arrival_status, arrival_class = "Unknown", "tp-status-warning"
+        elif arrival_buffer < 60:
+            arrival_status, arrival_class = "Review", "tp-status-warning"
+        elif arrival_buffer < 120:
+            arrival_status, arrival_class = "Acceptable", "tp-status-warning"
+        else:
+            arrival_status, arrival_class = "Healthy", ""
+
         render_metric(
             "Arrival buffer",
             duration_text(arrival_buffer) if arrival_buffer is not None else "—",
             "Estimated arrival → first activity",
-            "Healthy" if arrival_buffer is not None and arrival_buffer >= 60 else "Review",
-            "" if arrival_buffer is not None and arrival_buffer >= 60 else "tp-status-warning",
+            arrival_status,
+            arrival_class,
         )
     with buffers[1]:
+        if return_buffer is None:
+            return_status, return_class = "Unknown", "tp-status-warning"
+        elif return_buffer < 90:
+            return_status, return_class = "Review", "tp-status-warning"
+        elif return_buffer > 8 * 60:
+            return_status, return_class = "Large free-time window", "tp-status-warning"
+        else:
+            return_status, return_class = "Healthy", ""
+
         render_metric(
             "Return buffer",
             duration_text(return_buffer) if return_buffer is not None else "—",
             "Final activity → return departure",
-            "Healthy" if return_buffer is not None and return_buffer >= 90 else "Review",
-            "" if return_buffer is not None and return_buffer >= 90 else "tp-status-warning",
+            return_status,
+            return_class,
         )
 
     if execution.get("warnings"):
@@ -1026,7 +1185,7 @@ if result:
     st.markdown('<div class="tp-section">🧭 Visual travel timeline</div>', unsafe_allow_html=True)
     st.markdown(
         '<div class="tp-callout">🟣 Activity · 🔵 Transport · 🟢 Meal · '
-        'Times and fares are estimates unless verified through a live provider.</div>',
+        'Times and fares are estimates unless verified through a live provider. Very large buffers are shown as free-time windows rather than scored as a scheduling fault.</div>',
         unsafe_allow_html=True,
     )
 

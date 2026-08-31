@@ -1,5 +1,5 @@
-streamlit
-google-genai
-groq
-pydantic>=2.12
-reportlab
+streamlit==1.50.0
+google-genai==2.20.0
+groq==1.7.0
+pydantic==2.13.4
+reportlab==5.0.1
