@@ -1,5 +1,11 @@
 # ✈️ AI Travel Planner
 
+## 🌐 Live Demo
+
+**App:** https://advance-ai-travel-planner.streamlit.app/
+
+**Repository:** https://github.com/abhigandesri13/AI-Travel-Planner
+
 > **Plan smarter. Travel better. Spend wisely.**
 
 An AI-powered travel planning application built with Streamlit that converts a traveller's requirements into a complete, structured and practical trip plan — from **starting point to destination and back again**.
@@ -460,7 +466,7 @@ AI-Travel-Planner/
 ### 1. Clone the repository
 
 ```bash
-git clone <YOUR_GITHUB_REPOSITORY_URL>
+git clone https://github.com/abhigandesri13/AI-Travel-Planner.git
 cd AI-Travel-Planner
 ```
 
@@ -742,6 +748,8 @@ A concise technical explanation:
 **Abhilash Gandesri**
 
 GitHub: https://github.com/abhigandesri13
+
+Live App: https://advance-ai-travel-planner.streamlit.app/
 
 ---
 
